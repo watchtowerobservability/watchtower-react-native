@@ -62,7 +62,45 @@ export interface InitOptions {
   consent?: 'granted' | 'pending' | 'denied';
   /** Update id reported as `dist` so frames symbolicate against the OTA bundle's map; default `expo-updates` `updateId`. */
   dist?: string;
+  /** Lucida client (or getter) whose ids are stamped as `lucida.session_id` / `lucida.distinct_id`; default `globalThis.lucida`. */
+  lucida?: LucidaLike | (() => LucidaLike | undefined);
+  /**
+   * Store for events and logs the network refused, sent on the next foreground or launch. Default: react-native-mmkv
+   * when installed, else @react-native-async-storage/async-storage, else memory only. `false` turns persistence off.
+   */
+  /** Poll the edge's `/v1/sdk-config` (60 s, ETag, paused in the background) for log levels, sampling, windows, redaction, kill switches. Default true. */
+  remoteConfig?: boolean;
+  offlineStore?: false | OfflineStore;
 }
+
+export interface LucidaLike {
+  getSessionId?: () => string;
+  getDistinctId?: () => string;
+}
+
+export type Level = 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal';
+/** Storage adapter for the offline queue (bring your own; default: react-native-mmkv, else AsyncStorage). Methods may be sync or async. */
+export interface OfflineStore {
+  get(k: string): Promise<string | null> | string | null;
+  set(k: string, v: string): unknown;
+  del(k: string): unknown;
+}
+
+/** One level method of a Logger (stable public type). */
+export type LogFn = {
+  (message: string | Error, attrs?: Record<string, unknown> | Error): void;
+  (attrs: Record<string, unknown>, message?: string): void;
+};
+/** Same API as the Node SDK's logger: both arg orders give one record; an Error becomes `exception.*`. */
+export type Logger = Record<Level, LogFn> & {
+  child(attrs: Record<string, unknown>): Logger;
+  /** Once per key per app session. */
+  once(key: string, level: Level, message: string | Error, attrs?: Record<string, unknown> | Error): void;
+  /** First in full, then one record per window (`'24h'`, `'15m'` or ms) with `repeat.count` and the last attrs. */
+  throttle(key: string, window: string | number, level: Level, message: string | Error, attrs?: Record<string, unknown> | Error): void;
+  /** Keeps `rate` (0..1) of calls, kept records carry `sample.rate`. */
+  sample(rate: number, level: Level, message: string | Error, attrs?: Record<string, unknown> | Error): void;
+};
 
 export interface Feedback {
   message: string;
@@ -89,6 +127,35 @@ export class Client {
 }
 
 export function init(options: InitOptions): Client;
+/** A named logger (`logger.name`); records are OTLP logs sent to `/v1/logs` on the edge. */
+export function logger(name: string): Logger;
+export type RedactKey = string | RegExp;
+export type RedactRule = RegExp | ((key: string, value: string) => string | undefined);
+/** Client-side log redaction on top of the always-on strict preset; each call returns its undo. */
+export const redact: {
+  keys(keys: RedactKey | readonly RedactKey[]): () => void;
+  register(rule: RedactRule): () => void;
+  rules(): RedactRule[];
+};
+export interface ScrubPreview {
+  body: string;
+  attrs: Record<string, unknown>;
+  /** Field (`msg` for the body) -> rule: `redactKeys`, `strict:key`, `value:jwe|jwt|bearer|ed25519-key|api-token|registered`, `hook`. */
+  masked: Record<string, string>;
+}
+export function scrubPreview(rec: { msg?: string; body?: string; attrs?: Record<string, unknown> }): ScrubPreview;
+export interface SdkConfig {
+  log_levels?: { logger: string; level: Level }[];
+  sample_rates?: { logger: string; rate: number }[];
+  throttle_windows?: { key: string; window: string }[];
+  kill?: Record<string, boolean>;
+  redact?: string[];
+  overrides?: (Omit<SdkConfig, 'overrides'> & { id: string; expires_at: number; service?: string })[];
+}
+/** The remote config last applied (`{}` before the first poll or with `remoteConfig: false`). */
+export function sdkConfig(): SdkConfig;
+/** A remote kill switch is on (base config or a live override). */
+export function killed(name: string): boolean;
 export function captureException(err: unknown, attrs?: Record<string, string | number | boolean>): void;
 export function captureMessage(message: string, attrs?: Record<string, string | number | boolean>): void;
 export function addBreadcrumb(category: string, message: string, data?: object): void;
@@ -112,6 +179,11 @@ export function setUser(user: ({ id: string } & Record<string, unknown>) | null)
 export function setConsent(consent: 'granted' | 'denied'): void;
 /** Uninstall native crash capture, delete the native crash buffer, clear timers and queues; persisted until granted. */
 export function stop(): void;
+/** Same as `stop()`. For an identified user: the user hash is cleared and nothing more is sent from this device (queued and persisted events included) until `setConsent('granted')`; data already sent stays until a deletion request. */
+export function optOut(): void;
+/** Run `fn` with `attrs` on every log record inside it: the synchronous part, and until a returned promise settles. Returns what `fn` returns. */
+export function withContext<T>(attrs: Record<string, unknown>, fn: () => T): T;
+export function getContext(): Record<string, unknown>;
 export function instrumentNavigation(ref: NavigationRefLike): { onReady(): void; unsubscribe(): void };
 export function trackRoute(name: string, params?: object): void;
 export function useExpoRouterTracking(): void;
@@ -134,3 +206,21 @@ export function recordStoreSize(system: string, bytes: number, o?: { namespace?:
 export function withRenderSpan<P>(Component: ComponentType<P>, name?: string): ComponentType<P>;
 export const WatchtowerTouchBoundary: ComponentType<{ children?: ReactNode }>;
 export class ErrorBoundary extends Component<{ fallback?: ReactNode; children?: ReactNode }> {}
+
+/** Watch error-log batch v1 (docs/product/sdk/watch-ingest.md). */
+export interface WatchBatch {
+  v: 1;
+  src: 'watchos' | 'wearos' | 'garmin' | 'zepp';
+  sid: string;
+  app: { id: string; version?: string };
+  device?: { model?: string; os?: string };
+  entries: { id?: string; ts: number; lvl?: 'warn' | 'error' | 'fatal'; fatal?: boolean; type: string; msg?: string; stack?: string; crumbs?: { ts: number; cat: string; msg: string }[]; attrs?: Record<string, string | number | boolean> }[];
+}
+/** Forward one watch batch (object or JSON) through this client: its consent, release and session apply. Never throws. */
+export function ingestWatchBatch(batch: WatchBatch | string): { accepted: number; dropped: number; error?: 'no_client' | 'no_consent' | 'too_large' | 'bad_json' | 'bad_version' | 'bad_source' | 'bad_app' | 'no_entries' };
+/** Receive batches from a paired Apple Watch or Wear OS watch and send the watch this client's consent and release. */
+export function startWatchRelay(): { active: boolean; stop(): void };
+/** True on tvOS and Android TV (`Platform.isTV`). */
+export function isTV(): boolean;
+/** What to tell a watch: the phone client's consent, release and environment; null before `init`. */
+export function getWatchConfig(): { v: 1; consent: string; release: string | null; env: string | null } | null;

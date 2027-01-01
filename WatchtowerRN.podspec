@@ -8,7 +8,7 @@ Pod::Spec.new do |s|
   s.license      = pkg['license']
   s.homepage     = 'https://github.com/watchtowerobservability/watchtower-react-native'
   s.authors      = 'Watchtower'
-  s.platforms    = { :ios => '13.0' }
+  s.platforms    = { :ios => '13.0', :tvos => '13.0' } # react-native-tvos: Apple TV builds the same pod
   s.source       = { :git => 'https://github.com/watchtowerobservability/watchtower-react-native.git', :tag => "v#{s.version}" }
   s.source_files = 'ios/*.{h,m,swift}'
   s.swift_version = '5.9'

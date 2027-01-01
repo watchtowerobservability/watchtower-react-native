@@ -2,13 +2,15 @@
 // React-dependent pieces, required lazily by index.js so the rest runs under plain node.
 const { get } = require('./client');
 const { onTouch } = require('./touch');
+const { isTV, boundaryProps } = require('./focus');
 
 /** Wrap the app root: `<WatchtowerTouchBoundary><App /></WatchtowerTouchBoundary>`. Records tap breadcrumbs
- * and rage-tap frustration without changing layout or swallowing touches (capture phase, no responder). */
+ * and rage-tap frustration without changing layout or swallowing touches (capture phase, no responder).
+ * On TV (no touches) it records focus-change breadcrumbs instead. */
 function WatchtowerTouchBoundary({ children }) {
   const React = require('react');
   const { View } = require('react-native');
-  return React.createElement(View, { style: { flex: 1 }, onTouchEndCapture: onTouch }, children);
+  return React.createElement(View, { style: { flex: 1 }, ...boundaryProps(isTV(), onTouch) }, children);
 }
 
 /** Render timing as a span per commit: `export default withRenderSpan(Screen, 'Checkout')`. */

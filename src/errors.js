@@ -1,11 +1,12 @@
 'use strict';
 const { get } = require('./client');
+const { scrubText } = require('./watch-map');
 
 function describe(err) {
   if (err && typeof err === 'object') {
-    return { type: err.name || (err.constructor && err.constructor.name) || 'Error', message: String(err.message ?? err), stack: String(err.stack || '') };
+    return { type: err.name || (err.constructor && err.constructor.name) || 'Error', message: scrubText(err.message ?? err), stack: scrubText(err.stack || '') };
   }
-  return { type: 'NonError', message: String(err), stack: '' };
+  return { type: 'NonError', message: scrubText(err), stack: '' };
 }
 
 /** Record a JS error with the active trace and span ids and the recent breadcrumbs. Never throws. */
@@ -21,12 +22,17 @@ function captureException(err, ctx) {
     breadcrumbs: c.crumbsJson(),
   });
   // A fatal JS error is about to kill the app: push it out now (native buffer is already durable).
-  if (!handled) c.flush();
+  if (!handled) {
+    // JS-only: end the session as crashed, like the native SDKs' `session_end` (crash-free sessions); the native SDK does its own
+    if (!c.native) c.record('action', 'session_end', { 'session.end_reason': 'crash', 'session.crashed': true });
+    c.persist();
+    c.flush();
+  }
 }
 
 function captureMessage(message, attrs) {
   const c = get();
-  if (c) c.record('error', 'message', { ...attrs, 'error.message': String(message), 'crash.handled': true, 'error.source': 'js' });
+  if (c) c.record('error', 'message', { ...attrs, 'error.message': scrubText(message), 'crash.handled': true, 'error.source': 'js' });
 }
 
 /** Chains the previous global handler so RedBox / default fatal behaviour is unchanged. */

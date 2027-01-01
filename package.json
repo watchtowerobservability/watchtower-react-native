@@ -1,36 +1,84 @@
 {
   "name": "@watchtowerobservability/react-native",
-  "version": "0.2.1",
-  "repository": { "type": "git", "url": "git+https://github.com/watchtowerobservability/watchtower-react-native.git" },
+  "version": "0.6.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/watchtowerobservability/watchtower-react-native.git"
+  },
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
-  "description": "Watchtower for React Native: JS errors, navigation, touch breadcrumbs and performance spans, bridged to the native iOS and Android SDKs (plain JavaScript)",
+  "description": "Watchtower for React Native: JS errors, navigation, touch (TV: focus and remote-key) breadcrumbs, watch error relay and performance spans, bridged to the native iOS and Android SDKs (plain JavaScript)",
   "main": "src/index.js",
   "types": "src/index.d.ts",
-  "files": ["src", "plugin", "scripts", "ios", "android", "app.plugin.js", "WatchtowerRN.podspec", "react-native.config.js"],
-  "bin": { "wt-rn-sourcemaps": "scripts/upload-sourcemaps.js" },
+  "files": [
+    "src",
+    "plugin",
+    "scripts",
+    "ios",
+    "android",
+    "app.plugin.js",
+    "WatchtowerRN.podspec",
+    "react-native.config.js"
+  ],
+  "bin": {
+    "wt-rn-sourcemaps": "scripts/upload-sourcemaps.js",
+    "wt-rn-dsyms": "scripts/upload-dsyms.js"
+  },
   "exports": {
-    ".": { "types": "./src/index.d.ts", "default": "./src/index.js" },
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./testing": {
+      "types": "./src/testing.d.ts",
+      "default": "./src/testing.js"
+    },
     "./app.plugin": "./app.plugin.js",
     "./package.json": "./package.json"
   },
   "license": "Apache-2.0",
-  "engines": { "node": ">=18" },
-  "scripts": { "test": "jest" },
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "jest"
+  },
   "peerDependencies": {
-    "react": ">=18",
-    "react-native": ">=0.72",
-    "expo-router": ">=3",
-    "@expo/config-plugins": ">=7",
-    "expo-updates": ">=0.18"
+    "react": ">=18.0.0-0",
+    "react-native": ">=0.72.0-0 || 0.88.2-0",
+    "expo-router": ">=3.0.0-0",
+    "@expo/config-plugins": ">=7.0.0-0",
+    "expo-updates": ">=0.18.0-0",
+    "react-native-mmkv": ">=2.0.0-0",
+    "@react-native-async-storage/async-storage": ">=1.0.0-0"
   },
   "peerDependenciesMeta": {
-    "expo-router": { "optional": true },
-    "@expo/config-plugins": { "optional": true },
-    "expo-updates": { "optional": true }
+    "expo-router": {
+      "optional": true
+    },
+    "@expo/config-plugins": {
+      "optional": true
+    },
+    "expo-updates": {
+      "optional": true
+    },
+    "react-native-mmkv": {
+      "optional": true
+    },
+    "@react-native-async-storage/async-storage": {
+      "optional": true
+    }
   },
-  "devDependencies": { "jest": "^29.7.0" },
-  "jest": { "testEnvironment": "node", "testMatch": ["<rootDir>/test/*.test.js"] }
+  "devDependencies": {
+    "jest": "^29.7.0",
+    "semver": "^7.6.0"
+  },
+  "jest": {
+    "testEnvironment": "node",
+    "testMatch": [
+      "<rootDir>/test/*.test.js"
+    ]
+  }
 }

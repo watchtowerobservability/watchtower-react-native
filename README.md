@@ -28,6 +28,50 @@ wt.init({ key: 'wtp_...', endpoint: 'https://edge.example.com', service: 'shop',
 Expo: add `["@watchtowerobservability/react-native", { "key": "wtp_...", "endpoint": "...", "uploadSourceMaps": { "api": "https://api.example.com", "project": "shop" } }]`
 to `plugins`, then read `Constants.expoConfig.extra.watchtower` and pass it to `init`.
 
+## TV and watches
+
+- Apple TV and Android TV (`react-native-tvos`): peer ranges accept its prereleases, the pod and the native iOS SDK build for tvOS, and
+  `WatchtowerTouchBoundary` records focus and remote-key breadcrumbs instead of touches. See `docs/product/sdk/react-native-tv.md`.
+- Watches: `startWatchRelay()` receives crashes relayed by the Apple Watch and Wear OS libraries (`sdks/watchos`, `sdks/wearos`), and
+  `ingestWatchBatch(batch)` forwards a Garmin or Zepp batch; both use this client's consent and release. See
+  `docs/product/sdk/watch-relay.md` and `docs/product/sdk/watch-ingest.md`.
+- Tests: `memoryTransport()` from `@watchtowerobservability/react-native/testing` captures reports in memory.
+
+## Logger
+
+```js
+const log = Watchtower.logger('sync');
+log.info('pulled', { n });                 // or log.info({ n }, 'pulled')
+log.error('push failed', { err });         // exception.type / message / stacktrace / cause.*
+log.throttle('offline', '10m', 'warn', 'no network');
+log.once('migrated', 'info', 'schema v3'); log.sample(0.1, 'debug', 'tick');
+Watchtower.withContext({ jobId }, () => sync());  // jobId on every record inside (until a returned promise settles)
+```
+
+Strict redaction is always on (same rules as the Node SDK): string values under any key containing `email`, `phone`,
+`token`, `secret`, `cookie`, `authorization`, `passw`, `api_key`, `bearer` or `session` become `[redacted]` at any depth,
+and JWTs/JWEs (`eyJ...`) and `Bearer ...` are masked in the message and `exception.message` / `stacktrace` / `cause.*`.
+The edge applies its own rules again.
+
+```js
+const undoKeys = Watchtower.redact.keys([/^x-internal-/, 'stripeRef']); // any value, any depth
+const undoRule = Watchtower.redact.register(/ORD-\d+/);                  // or (key, value) => newValue | undefined
+Watchtower.scrubPreview({ msg: 'login', attrs: { token: 't' } }).masked; // { token: 'strict:key' }
+```
+
+Types: `Logger`, `LogFn`. Tests: `import { stubLogger, captured } from '@watchtowerobservability/react-native/testing'`
+gives a Logger of jest/vitest-compatible spies (`expect(log.info).toHaveBeenCalledWith(...)`, no framework import) and
+`captured()`, every call made on stub loggers.
+
+Remote config: the SDK polls the edge's `/v1/sdk-config?service=<service>` every 60 s (ETag; paused while the app is
+in the background, re-polled on foreground) and applies minimum level and sample rate per logger glob, once/throttle
+windows per key glob, extra redaction patterns and kill switches (`Watchtower.killed('metrics')`); overrides win until
+`expires_at`. `remoteConfig: false` turns it off.
+
+Records are OTLP logs on `/v1/logs` of the edge, with `logger.name`, `session.id` and Lucida ids (`lucida` option or
+`globalThis.lucida`). Unsent events and logs persist in react-native-mmkv or AsyncStorage when the app has either
+(`offlineStore: false` to turn off, or pass your own `OfflineStore` adapter `{ get, set, del }`) and go out on the next foreground.
+
 ## Integrations
 
 | Area | What you get |
@@ -98,9 +142,17 @@ WT_API_KEY=<secret api key> npx wt-rn-sourcemaps --expo-export dist --update-id 
 
 With EAS, run the second command right after `eas update` (the group id in its JSON output is the update id; `--release` defaults to `dist/expoConfig.json` `version`). In CI: `eas update --json --non-interactive | tee update.json` then pass the update id from it. Native builds keep using the Gradle / Xcode hooks the Expo plugin adds.
 
+## dSYMs
+
+`"uploadDsyms": true` next to `uploadSourceMaps` in the plugin options adds an Xcode build phase that uploads the
+build's dSYMs on release builds (EAS too: set `WT_API_KEY` as an EAS secret). By hand:
+`WT_API_KEY=wts_... npx wt-rn-dsyms --dir build/App.xcarchive/dSYMs --api https://api.example.com --project my-project`.
+
 ## User, consent and stop
 
 `setUser({ id })` sends a salted hash (never the id). `init({ consent: 'pending' })` captures nothing until `setConsent('granted')`; `setConsent('denied')` or `stop()` removes native crash capture and clears queues now, and the denial persists across launches until `setConsent('granted')` (or an explicit `consent: 'granted'` in `init`).
+
+`optOut()` is `stop()`. For an identified user (after `setUser`) it also clears the user hash, drops the in-memory and persisted offline queue, and sends nothing more from this device, identified or not, until `setConsent('granted')`; a later `setUser` while opted out sends nothing. What was already sent stays until a privacy deletion request for that user's subject key.
 
 ## Provenance
 

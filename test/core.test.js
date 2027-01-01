@@ -54,7 +54,7 @@ test('redact can drop or edit', async () => {
 
 test('native module gets the event instead of the JS transport', async () => {
   const native = { start: jest.fn(), record: jest.fn(), flush: jest.fn() };
-  const { fetch } = start({ native });
+  const { fetch } = start({ native, remoteConfig: false });
   expect(native.start).toHaveBeenCalledWith(expect.objectContaining({ key: KEY, service: 'shop' }));
   wt.captureMessage('hi');
   await wt.flush();
@@ -173,4 +173,22 @@ test('network: records fetch, strips query, traceparent only for targets, skips 
   const evs = sent[0].body.events;
   expect(evs).toHaveLength(2);
   expect(evs[0].attrs['http.url']).toBe('https://api.shop.test/cart');
+});
+
+test('JS-only: background ends the session with session.errored after a handled error; foreground starts a new one', async () => {
+  let cb;
+  const reactNative = { AppState: { addEventListener: (_e, f) => { cb = f; return { remove() {} }; } } };
+  const { c, sent } = start({ reactNative });
+  const first = c.sessionId;
+  wt.captureMessage('handled');
+  cb('background');
+  cb('background'); // ended once
+  cb('active');
+  expect(c.sessionId).not.toBe(first);
+  cb('background');
+  await c.flush();
+  const ends = sent.flatMap((s) => s.body.events || []).filter((e) => e.name === 'session_end');
+  expect(ends).toHaveLength(2);
+  expect(ends[0].attrs).toMatchObject({ 'session.end_reason': 'background', 'session.errored': true, 'session.id': first });
+  expect(ends[1].attrs['session.errored']).toBeUndefined();
 });

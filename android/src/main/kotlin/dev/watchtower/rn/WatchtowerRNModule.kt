@@ -8,6 +8,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableMap
+import com.facebook.react.modules.core.DeviceEventManagerModule
 import dev.watchtower.Config
 import dev.watchtower.DEFAULT_ENDPOINT
 import dev.watchtower.Event
@@ -118,6 +119,24 @@ class WatchtowerRNModule(ctx: ReactApplicationContext) : ReactContextBaseJavaMod
             },
         )
     }
+
+    /** Start receiving Wear OS batches: each goes to JS as a `WatchtowerWatchBatch` event; the ones parked earlier are returned. */
+    @ReactMethod
+    fun watchStart(p: Promise) {
+        val ctx = reactApplicationContext
+        WatchInbox.onBatch = { json ->
+            if (ctx.hasActiveReactInstance()) ctx.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit("WatchtowerWatchBatch", json)
+        }
+        p.resolve(Arguments.fromList(WatchInbox.drain(ctx.applicationContext)))
+    }
+
+    /** The phone's consent and release for the watch (`{v, consent, release, env}`), kept for its config request. */
+    @ReactMethod
+    fun watchConfig(json: String) = WatchInbox.setConfig(reactApplicationContext.applicationContext, json)
+
+    @ReactMethod fun addListener(eventName: String) {}
+
+    @ReactMethod fun removeListeners(count: Int) {}
 
     @ReactMethod
     fun flush() { /* the native transport flushes on its own 10 s timer and at next start */ }
