@@ -4,7 +4,10 @@ const wt = require('../src');
 const { memoryTransport } = require('../src/testing');
 const focus = require('../src/focus');
 const rnPkg = require('../package.json');
-const expoPkg = require('../../expo/package.json');
+// The expo package sits next to this one in the monorepo only; the mirror repo has react-native alone.
+let expoPkg = null;
+try { expoPkg = require('../../expo/package.json'); } catch { /* mirror checkout */ }
+const pkgs = [rnPkg, expoPkg].filter(Boolean);
 
 const KEY = 'wtp_test_not_real';
 afterEach(() => { wt.close(); focus.resetFocus(); });
@@ -14,14 +17,14 @@ afterEach(() => { wt.close(); focus.resetFocus(); });
 // includePrerelease, and `>=x.y.z-0` is what makes every other prerelease pass there.
 test('peer ranges accept react-native-tvos prereleases', () => {
   expect(semver.satisfies('0.88.2-0', '>=0.72')).toBe(false);
-  for (const pkg of [rnPkg, expoPkg]) {
+  for (const pkg of pkgs) {
     const r = pkg.peerDependencies['react-native'];
     expect(semver.satisfies('0.88.2-0', r)).toBe(true);
     expect(semver.satisfies('0.79.5-1', r, { includePrerelease: true })).toBe(true);
     expect(semver.satisfies('0.88.2', r)).toBe(true);
     expect(semver.satisfies('0.71.9', r, { includePrerelease: true })).toBe(false);
   }
-  for (const pkg of [rnPkg, expoPkg]) {
+  for (const pkg of pkgs) {
     for (const [name, range] of Object.entries(pkg.peerDependencies)) {
       const min = semver.minVersion(range);
       expect(`${name} ${range}`).toMatch(/>=\d+\.\d+\.\d+-0/);
